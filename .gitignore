@@ -1,0 +1,15 @@
+# Compiled binaries
+/deko
+*.exe
+*.out
+*.test
+
+# Coverage & debug artifacts
+coverage.out
+*.log
+__pycache__/
+*.py[cod]
+
+# Local TLS certificates
+*.pem
+*.key

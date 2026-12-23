@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>deko</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<div id="hud">
+  <span id="dot" class="dot"></span>
+  <span id="modeBadge" class="badge">WebRTC</span>
+  <span id="status">Connecting…</span>
+  <span id="stats"></span>
+  <button id="modeBtn" class="sec" type="button">WebCodecs</button>
+  <button id="muteBtn" class="sec" type="button">Unmute</button>
+  <button id="clkBtn" class="sec" type="button">Clock</button>
+  <button id="fsBtn" type="button">Fullscreen</button>
+</div>
+
+<div id="authModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="authTitle">
+  <form id="authForm" class="card">
+    <h1 id="authTitle">deko</h1>
+    <p id="authHint">Enter the access token shown in your terminal.</p>
+    <input id="tokenInput" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="Access token" required>
+    <p id="authErr" class="err-msg"></p>
+    <button type="submit">Connect</button>
+  </form>
+</div>
+
+<div id="clock"></div>
+<video id="video" autoplay playsinline muted></video>
+<canvas id="canvas"></canvas>
+<script src="/static/app.js"></script>
+</body>
+</html>

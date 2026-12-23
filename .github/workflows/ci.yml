@@ -1,0 +1,40 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Check formatting
+        run: |
+          unformatted=$(gofmt -l .)
+          if [ -n "$unformatted" ]; then
+            echo "Unformatted Go files:"
+            echo "$unformatted"
+            exit 1
+          fi
+
+      - name: Go vet
+        run: go vet ./...
+
+      - name: Unit & race tests
+        run: go test -race -cover -v ./...
+
+      - name: Build Linux binary
+        run: go build -v ./...
+
+      - name: Cross-check non-Linux compilation
+        run: GOOS=darwin GOARCH=arm64 go build ./...
+
+      - name: Check Python helper syntax
+        run: python3 -B -m py_compile gst_helper.py
