@@ -397,3 +397,46 @@ func TestHTTPSecurityGuards(t *testing.T) {
 		t.Fatalf("expected 413 for oversized /offer, got %d", r3.StatusCode)
 	}
 }
+
+func TestBuildVideoPipelinePerOS(t *testing.T) {
+	cfg := captureConfig{Width: 1920, Height: 1080, FPS: 60, Bitrate: 4000, MinBitrate: 1500}
+
+	has := func(allowed ...string) func(string) bool {
+		set := make(map[string]bool, len(allowed))
+		for _, a := range allowed {
+			set[a] = true
+		}
+		return func(name string) bool { return set[name] }
+	}
+
+	macPipe, macEnc, err := buildVideoPipelineForOS("darwin", cfg, 5000, has("avfvideosrc", "vtenc_h264_hw"))
+	if err != nil {
+		t.Fatalf("darwin pipeline: %v", err)
+	}
+	if macEnc != "Apple VideoToolbox" || !strings.Contains(macPipe, "avfvideosrc") || !strings.Contains(macPipe, "vtenc_h264_hw") {
+		t.Fatalf("unexpected darwin pipeline: enc=%q pipe=%s", macEnc, macPipe)
+	}
+
+	winPipe, winEnc, err := buildVideoPipelineForOS("windows", cfg, 5000, has("d3d11screencapturesrc", "mfh264enc"))
+	if err != nil {
+		t.Fatalf("windows pipeline: %v", err)
+	}
+	if winEnc != "Windows Media Foundation" || !strings.Contains(winPipe, "d3d11screencapturesrc") || !strings.Contains(winPipe, "mfh264enc") {
+		t.Fatalf("unexpected windows pipeline: enc=%q pipe=%s", winEnc, winPipe)
+	}
+
+	testCfg := cfg
+	testCfg.TestSrc = true
+	cpuPipe, cpuEnc, err := buildVideoPipelineForOS("linux", testCfg, 5000, has("x264enc"))
+	if err != nil {
+		t.Fatalf("linux test fallback: %v", err)
+	}
+	if cpuEnc != "x264 CPU" || !strings.Contains(cpuPipe, "videotestsrc") {
+		t.Fatalf("unexpected fallback pipeline: enc=%q pipe=%s", cpuEnc, cpuPipe)
+	}
+
+	winAudio, _, err := buildAudioSourceArgs("windows", has("wasapi2src"))
+	if err != nil || len(winAudio) == 0 || winAudio[0] != "wasapi2src" {
+		t.Fatalf("unexpected windows audio args: %v err=%v", winAudio, err)
+	}
+}

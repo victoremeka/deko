@@ -8,9 +8,9 @@ import (
 	"net"
 	"os"
 	"os/exec"
+	"runtime"
 	"strings"
 	"sync"
-	"syscall"
 
 	"github.com/pion/webrtc/v4"
 )
@@ -48,16 +48,36 @@ func parseWpctlNodeName(out string) string {
 	return ""
 }
 
+func buildAudioSourceArgs(goos string, hasElem func(string) bool) (args []string, label string, err error) {
+	switch goos {
+	case "linux":
+		if !hasElem("pulsesrc") {
+			return nil, "", errors.New("pulsesrc GStreamer element not installed")
+		}
+		mon := defaultAudioMonitor()
+		if mon == "" {
+			return nil, "", errors.New("could not detect default PulseAudio/PipeWire monitor")
+		}
+		return []string{"pulsesrc", fmt.Sprintf("device=%s", mon)}, mon, nil
+	case "windows":
+		if !hasElem("wasapi2src") {
+			return nil, "", errors.New("wasapi2src GStreamer element not installed")
+		}
+		return []string{"wasapi2src", "loopback=true"}, "WASAPI loopback", nil
+	case "darwin":
+		return nil, "", errors.New("system audio loopback is not built in on macOS")
+	default:
+		return nil, "", fmt.Errorf("audio capture unsupported on %s", goos)
+	}
+}
+
 func startAudioCapture(ctx context.Context, wg *sync.WaitGroup, track *webrtc.TrackLocalStaticRTP) error {
 	if !hasGstElement("opusenc") || !hasGstElement("rtpopuspay") {
 		return errors.New("opusenc/rtpopuspay not installed")
 	}
-	if !hasGstElement("pulsesrc") {
-		return errors.New("pulsesrc GStreamer element not installed")
-	}
-	mon := defaultAudioMonitor()
-	if mon == "" {
-		return errors.New("could not detect default PulseAudio/PipeWire monitor (install pipewire-pulse / wireplumber)")
+	srcArgs, srcLabel, err := buildAudioSourceArgs(runtime.GOOS, hasGstElement)
+	if err != nil {
+		return err
 	}
 
 	udpAddr, err := net.ResolveUDPAddr("udp4", "127.0.0.1:0")
@@ -70,23 +90,22 @@ func startAudioCapture(ctx context.Context, wg *sync.WaitGroup, track *webrtc.Tr
 	}
 	port := conn.LocalAddr().(*net.UDPAddr).Port
 
-	args := []string{
-		"-q",
-		"pulsesrc", fmt.Sprintf("device=%s", mon),
+	args := []string{"-q"}
+	args = append(args, srcArgs...)
+	args = append(args,
+		"!", "audioconvert",
+		"!", "audioresample",
 		"!", "audio/x-raw,channels=2,rate=48000",
 		"!", "opusenc", "bitrate=128000", "frame-size=10", "audio-type=restricted-lowdelay",
 		"!", "rtpopuspay", "pt=111",
 		"!", "udpsink", "host=127.0.0.1", fmt.Sprintf("port=%d", port), "sync=false", "async=false",
-	}
+	)
 
 	cmd := exec.CommandContext(ctx, "gst-launch-1.0", args...)
 	cmd.Stderr = os.Stderr
 	cmd.WaitDelay = subprocessWaitDelay
 	cmd.Cancel = func() error {
-		if cmd.Process != nil {
-			return cmd.Process.Signal(syscall.SIGTERM)
-		}
-		return nil
+		return terminateProcess(cmd.Process)
 	}
 	if err := cmd.Start(); err != nil {
 		_ = conn.Close()
@@ -115,6 +134,6 @@ func startAudioCapture(ctx context.Context, wg *sync.WaitGroup, track *webrtc.Tr
 		}
 	}()
 
-	log.Printf("[audio] streaming system audio from %s (Opus 48kHz, 10ms frames)", mon)
+	log.Printf("[audio] streaming system audio from %s (Opus 48kHz)", srcLabel)
 	return nil
 }

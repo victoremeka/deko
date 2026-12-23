@@ -11,8 +11,8 @@ import (
 	"net"
 	"os"
 	"os/exec"
+	"runtime"
 	"sync"
-	"syscall"
 	"time"
 
 	"github.com/pion/rtp"
@@ -126,22 +126,40 @@ func (e *encoderController) Close() {
 	}
 }
 
+func findPython() (string, error) {
+	for _, bin := range []string{"python3", "python"} {
+		if path, err := exec.LookPath(bin); err == nil {
+			return path, nil
+		}
+	}
+	return "", errors.New("missing python3 (required for GStreamer pipeline control)")
+}
+
 func preflightDependencies() error {
 	if _, err := exec.LookPath("gst-inspect-1.0"); err != nil {
-		return errors.New("missing gst-inspect-1.0 (install gstreamer1.0-tools and gstreamer1.0-plugins-good/bad/ugly)")
+		return errors.New("missing gst-inspect-1.0 (install GStreamer 1.0)")
 	}
-	if _, err := exec.LookPath("python3"); err != nil {
-		return errors.New("missing python3 (required for live GStreamer pipeline control)")
+	pyBin, err := findPython()
+	if err != nil {
+		return err
 	}
-	check := exec.Command("python3", "-c", `import gi; gi.require_version("Gst", "1.0"); from gi.repository import GLib, Gst`)
+	check := exec.Command(pyBin, "-c", `import gi; gi.require_version("Gst", "1.0"); from gi.repository import GLib, Gst`)
 	if out, err := check.CombinedOutput(); err != nil {
-		return fmt.Errorf("missing Python GStreamer bindings (install python3-gi gir1.2-gstreamer-1.0): %v (%s)", err, string(out))
+		return fmt.Errorf("missing Python GStreamer bindings (pygobject / python3-gi): %v (%s)", err, string(out))
 	}
 	if !hasGstElement("rtph264pay") || !hasGstElement("udpsink") {
-		return errors.New("missing GStreamer RTP/UDP elements (install gstreamer1.0-plugins-good)")
+		return errors.New("missing GStreamer RTP/UDP elements (gst-plugins-good)")
 	}
-	if !hasGstElement("vah264enc") && !hasGstElement("x264enc") {
-		return errors.New("no H.264 encoder found (install gstreamer1.0-plugins-bad + intel-media-va-driver, or gstreamer1.0-plugins-ugly for x264enc)")
+	encoders := []string{"vah264enc", "vtenc_h264_hw", "vtenc_h264", "mfh264enc", "nvh264enc", "x264enc"}
+	hasEnc := false
+	for _, enc := range encoders {
+		if hasGstElement(enc) {
+			hasEnc = true
+			break
+		}
+	}
+	if !hasEnc {
+		return errors.New("no H.264 GStreamer encoder found (install gst-plugins-bad / gst-plugins-ugly)")
 	}
 	return nil
 }
@@ -150,57 +168,114 @@ func hasGstElement(name string) bool {
 	return exec.Command("gst-inspect-1.0", name).Run() == nil
 }
 
-func buildVideoPipeline(cfg captureConfig, udpPort int) (pipelineDesc string, encoderName string, err error) {
-	var srcPart string
+func buildVideoSource(goos string, cfg captureConfig, hasElem func(string) bool) (string, error) {
 	if cfg.TestSrc {
-		srcPart = fmt.Sprintf("videotestsrc name=src is-live=true pattern=ball ! video/x-raw,framerate=%d/1", cfg.FPS)
-	} else {
+		return fmt.Sprintf("videotestsrc name=src is-live=true pattern=ball ! video/x-raw,framerate=%d/1", cfg.FPS), nil
+	}
+	switch goos {
+	case "linux":
 		if cfg.Portal == nil || cfg.Portal.pwFile == nil {
-			return "", "", errors.New("missing ScreenCast portal session for screen capture")
+			return "", errors.New("missing ScreenCast portal session for screen capture")
 		}
 		// portal.pwFile is passed via cmd.ExtraFiles[0], which lands on FD 3.
-		srcPart = fmt.Sprintf(
+		return fmt.Sprintf(
 			"pipewiresrc name=src fd=3 path=%d min-buffers=4 do-timestamp=true keepalive-time=16 ! "+
 				"queue max-size-buffers=3 leaky=downstream",
 			cfg.Portal.nodeID,
-		)
+		), nil
+	case "darwin":
+		if !hasElem("avfvideosrc") {
+			return "", errors.New("missing avfvideosrc (install GStreamer gst-plugins-bad via Homebrew)")
+		}
+		return "avfvideosrc name=src capture-screen=true capture-screen-cursor=true ! queue max-size-buffers=3 leaky=downstream", nil
+	case "windows":
+		switch {
+		case hasElem("d3d11screencapturesrc"):
+			return "d3d11screencapturesrc name=src show-cursor=true ! d3d11download ! queue max-size-buffers=3 leaky=downstream", nil
+		case hasElem("dx9screencapsrc"):
+			return "dx9screencapsrc name=src cursor=true ! queue max-size-buffers=3 leaky=downstream", nil
+		case hasElem("gdiscreencapsrc"):
+			return "gdiscreencapsrc name=src cursor=true ! queue max-size-buffers=3 leaky=downstream", nil
+		default:
+			return "", errors.New("no Windows screen capture element found (install GStreamer complete runtime)")
+		}
+	default:
+		return "", fmt.Errorf("screen capture is not supported on %s (use -test for pattern mode)", goos)
 	}
+}
 
+func buildVideoEncoder(goos string, cfg captureConfig, hasElem func(string) bool) (encPart string, encoderName string) {
 	keyInt := min(max(cfg.FPS*10, 300), 1024)
 	cpbSize := max(cfg.Bitrate/10, 200)
 
-	hasVAPost := hasGstElement("vapostproc")
-	hasVA := hasGstElement("vah264enc")
-
-	var encPart string
-	switch {
-	case hasVAPost && hasVA && !cfg.TestSrc:
-		encoderName = "Intel VA-API zero-copy"
-		encPart = fmt.Sprintf(
-			"vapostproc ! videorate ! video/x-raw(memory:VAMemory),format=NV12,width=%d,height=%d,framerate=%d/1 ! "+
-				"queue max-size-buffers=2 leaky=downstream ! "+
-				"vah264enc name=enc rate-control=cbr b-frames=0 ref-frames=1 target-usage=7 bitrate=%d cpb-size=%d key-int-max=%d",
-			cfg.Width, cfg.Height, cfg.FPS, cfg.Bitrate, cpbSize, keyInt,
-		)
-	case hasVA:
-		encoderName = "Intel VA-API"
-		encPart = fmt.Sprintf(
-			"videoconvert ! videoscale ! videorate ! video/x-raw,format=NV12,width=%d,height=%d,framerate=%d/1 ! "+
-				"queue max-size-buffers=2 leaky=downstream ! "+
-				"vah264enc name=enc rate-control=cbr b-frames=0 ref-frames=1 target-usage=7 bitrate=%d cpb-size=%d key-int-max=%d",
-			cfg.Width, cfg.Height, cfg.FPS, cfg.Bitrate, cpbSize, keyInt,
-		)
-	default:
-		encoderName = "x264 CPU"
-		encPart = fmt.Sprintf(
-			"videoconvert ! videoscale ! videorate ! video/x-raw,format=NV12,width=%d,height=%d,framerate=%d/1 ! "+
-				"queue max-size-buffers=2 leaky=downstream ! "+
-				"x264enc name=enc tune=zerolatency speed-preset=ultrafast bframes=0 ref=1 bitrate=%d key-int-max=%d",
-			cfg.Width, cfg.Height, cfg.FPS, cfg.Bitrate, keyInt,
-		)
+	switch goos {
+	case "linux":
+		if hasElem("vapostproc") && hasElem("vah264enc") && !cfg.TestSrc {
+			return fmt.Sprintf(
+				"vapostproc ! videorate ! video/x-raw(memory:VAMemory),format=NV12,width=%d,height=%d,framerate=%d/1 ! "+
+					"queue max-size-buffers=2 leaky=downstream ! "+
+					"vah264enc name=enc rate-control=cbr b-frames=0 ref-frames=1 target-usage=7 bitrate=%d cpb-size=%d key-int-max=%d",
+				cfg.Width, cfg.Height, cfg.FPS, cfg.Bitrate, cpbSize, keyInt,
+			), "Intel VA-API zero-copy"
+		}
+		if hasElem("vah264enc") {
+			return fmt.Sprintf(
+				"videoconvert ! videoscale ! videorate ! video/x-raw,format=NV12,width=%d,height=%d,framerate=%d/1 ! "+
+					"queue max-size-buffers=2 leaky=downstream ! "+
+					"vah264enc name=enc rate-control=cbr b-frames=0 ref-frames=1 target-usage=7 bitrate=%d cpb-size=%d key-int-max=%d",
+				cfg.Width, cfg.Height, cfg.FPS, cfg.Bitrate, cpbSize, keyInt,
+			), "Intel VA-API"
+		}
+	case "darwin":
+		for _, vt := range []string{"vtenc_h264_hw", "vtenc_h264"} {
+			if hasElem(vt) {
+				return fmt.Sprintf(
+					"videoconvert ! videoscale ! videorate ! video/x-raw,format=NV12,width=%d,height=%d,framerate=%d/1 ! "+
+						"queue max-size-buffers=2 leaky=downstream ! "+
+						"%s name=enc realtime=true allow-frame-reordering=false bitrate=%d max-keyframe-interval=%d",
+					cfg.Width, cfg.Height, cfg.FPS, vt, cfg.Bitrate, keyInt,
+				), "Apple VideoToolbox"
+			}
+		}
+	case "windows":
+		if hasElem("mfh264enc") {
+			return fmt.Sprintf(
+				"videoconvert ! videoscale ! videorate ! video/x-raw,format=NV12,width=%d,height=%d,framerate=%d/1 ! "+
+					"queue max-size-buffers=2 leaky=downstream ! "+
+					"mfh264enc name=enc low-latency=true rate-control=cbr bitrate=%d gop-size=%d",
+				cfg.Width, cfg.Height, cfg.FPS, cfg.Bitrate, keyInt,
+			), "Windows Media Foundation"
+		}
+		if hasElem("nvh264enc") {
+			return fmt.Sprintf(
+				"videoconvert ! videoscale ! videorate ! video/x-raw,format=NV12,width=%d,height=%d,framerate=%d/1 ! "+
+					"queue max-size-buffers=2 leaky=downstream ! "+
+					"nvh264enc name=enc rc-mode=cbr zerolatency=true bitrate=%d gop-size=%d",
+				cfg.Width, cfg.Height, cfg.FPS, cfg.Bitrate, keyInt,
+			), "NVIDIA NVENC"
+		}
 	}
 
-	pipelineDesc = fmt.Sprintf(
+	return fmt.Sprintf(
+		"videoconvert ! videoscale ! videorate ! video/x-raw,format=NV12,width=%d,height=%d,framerate=%d/1 ! "+
+			"queue max-size-buffers=2 leaky=downstream ! "+
+			"x264enc name=enc tune=zerolatency speed-preset=ultrafast bframes=0 ref=1 bitrate=%d key-int-max=%d",
+		cfg.Width, cfg.Height, cfg.FPS, cfg.Bitrate, keyInt,
+	), "x264 CPU"
+}
+
+func buildVideoPipeline(cfg captureConfig, udpPort int) (pipelineDesc string, encoderName string, err error) {
+	return buildVideoPipelineForOS(runtime.GOOS, cfg, udpPort, hasGstElement)
+}
+
+func buildVideoPipelineForOS(goos string, cfg captureConfig, udpPort int, hasElem func(string) bool) (string, string, error) {
+	srcPart, err := buildVideoSource(goos, cfg, hasElem)
+	if err != nil {
+		return "", "", err
+	}
+	encPart, encoderName := buildVideoEncoder(goos, cfg, hasElem)
+
+	pipelineDesc := fmt.Sprintf(
 		"%s ! %s ! video/x-h264,profile=constrained-baseline,stream-format=byte-stream,alignment=au ! "+
 			"rtph264pay name=pay pt=96 mtu=1200 config-interval=-1 aggregate-mode=zero-latency ! "+
 			"udpsink host=127.0.0.1 port=%d sync=false async=false",
@@ -233,7 +308,13 @@ func startVideoCapture(
 		return "", nil, err
 	}
 
-	cmd := exec.CommandContext(ctx, "python3", "-u", "-c", gstHelperScript, pipelineDesc)
+	pyBin, err := findPython()
+	if err != nil {
+		_ = conn.Close()
+		return "", nil, err
+	}
+
+	cmd := exec.CommandContext(ctx, pyBin, "-u", "-c", gstHelperScript, pipelineDesc)
 	cmd.Stderr = os.Stderr
 	cmd.WaitDelay = subprocessWaitDelay
 	if !cfg.TestSrc && cfg.Portal != nil && cfg.Portal.pwFile != nil {
@@ -249,10 +330,7 @@ func startVideoCapture(
 	ctrl := newEncoderController(stdin, cfg.MinBitrate, cfg.Bitrate)
 	cmd.Cancel = func() error {
 		ctrl.Close()
-		if cmd.Process != nil {
-			return cmd.Process.Signal(syscall.SIGTERM)
-		}
-		return nil
+		return terminateProcess(cmd.Process)
 	}
 
 	if err := cmd.Start(); err != nil {

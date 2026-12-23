@@ -4,7 +4,6 @@ package main
 
 import (
 	"context"
-	"errors"
 	"os"
 )
 
@@ -14,7 +13,7 @@ type portalSession struct {
 }
 
 func startScreenCastPortal(_ context.Context) (*portalSession, error) {
-	return nil, errors.New("XDG ScreenCast portal capture is only supported on Linux Wayland (use -test for pattern testing)")
+	return nil, nil
 }
 
 func (p *portalSession) Close() {}

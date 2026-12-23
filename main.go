@@ -117,13 +117,14 @@ func run(args []string) error {
 	if cfg.TestSrc {
 		log.Println("Using animated test pattern (-test)")
 	} else {
-		log.Println("Opening desktop screen share picker...")
 		portal, err = startScreenCastPortal(ctx)
 		if err != nil {
-			return fmt.Errorf("ScreenCast portal failed: %w", err)
+			return fmt.Errorf("screen capture portal failed: %w", err)
 		}
-		defer portal.Close()
-		log.Printf("Screen capture authorized (PipeWire node %d)", portal.nodeID)
+		if portal != nil {
+			defer portal.Close()
+			log.Printf("Screen capture authorized (PipeWire node %d)", portal.nodeID)
+		}
 	}
 
 	hub, err := newBroadcastHub(cfg.Audio && !cfg.TestSrc, cfg.MaxDelayMs, cfg.Bitrate, cfg.MaxViewers)

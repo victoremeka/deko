@@ -1,46 +1,50 @@
 # deko
 
-Stream your Linux Wayland screen to any browser on your local network — phone, tablet, laptop, or TV — with no app to install.
+Stream your screen to any browser on your local network — phone, tablet, laptop, or TV — with no app to install.
 
-- **Instant setup:** Run `deko`, pick a screen or window, scan the QR code.
-- **Smooth & responsive:** Hardware-accelerated video encoding on Intel GPUs (with automatic CPU fallback) and low-latency streaming designed for Wi-Fi.
-- **Audio included:** Streams your desktop audio alongside video.
+- **Instant setup:** Run `deko`, scan the QR code, and you're live.
+- **Smooth & responsive:** Hardware-accelerated video encoding (Intel VA-API on Linux, VideoToolbox on macOS, Media Foundation / NVENC on Windows, with automatic CPU fallback).
+- **Audio included:** Streams desktop audio alongside video on Linux and Windows.
 - **Private by default:** Generates a fresh access token on every launch (embedded in the QR code and URL).
 
 ---
 
 ## Requirements
 
-- **Linux (Wayland)** — GNOME, KDE Plasma, or any desktop with PipeWire and `xdg-desktop-portal`
-- **GStreamer** + Python GObject bindings
-- **Go 1.24+** (to build from source)
+`deko` uses GStreamer and Python's GObject bindings at runtime.
 
-**Ubuntu / Debian:**
+**Ubuntu / Debian (Linux Wayland):**
 ```bash
 sudo apt install gstreamer1.0-tools gstreamer1.0-plugins-good gstreamer1.0-plugins-bad \
   gstreamer1.0-plugins-ugly gstreamer1.0-pipewire python3-gi gir1.2-gstreamer-1.0 \
   intel-media-va-driver-non-free
 ```
 
-**Fedora:**
+**Fedora (Linux Wayland):**
 ```bash
 sudo dnf install gstreamer1 gstreamer1-plugins-good gstreamer1-plugins-bad-free \
   gstreamer1-plugins-ugly-free gstreamer1-plugin-pipewire python3-gobject intel-media-driver
 ```
 
-**Arch Linux:**
+**Arch Linux (Wayland):**
 ```bash
 sudo pacman -S gstreamer gst-plugins-good gst-plugins-bad gst-plugins-ugly \
   gst-plugin-pipewire python-gobject intel-media-driver
 ```
 
-*(You can skip the Intel driver package if you're not on Intel graphics — `deko` falls back to software encoding automatically.)*
+**macOS (Homebrew):**
+```bash
+brew install gstreamer pygobject3
+```
+
+**Windows:**
+Install the [GStreamer MSVC runtime](https://gstreamer.freedesktop.org/download/) (Complete) and Python 3 with `PyGObject`, ensuring GStreamer's `bin` folder is on `PATH`.
 
 ---
 
 ## Install
 
-Download a prebuilt binary from [Releases](https://github.com/victoremeka/deko/releases), or build from source:
+Download a prebuilt binary for Linux, macOS, or Windows from [Releases](https://github.com/victoremeka/deko/releases), or build from source (Go 1.24+):
 
 ```bash
 git clone https://github.com/victoremeka/deko.git
@@ -56,7 +60,7 @@ go build -o ~/.local/bin/deko .
 deko
 ```
 
-1. Choose the display or window you want to share in the system picker.
+1. Allow screen capture when prompted by your OS.
 2. Scan the QR code from your phone/tablet, or open the printed URL in any browser on the same Wi-Fi/LAN.
 3. In the browser, press **`f`** for fullscreen, **`m`** to mute/unmute, or **`c`** to show a clock overlay.
 

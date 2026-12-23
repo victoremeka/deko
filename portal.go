@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"log"
 	"os"
 	"strings"
 
@@ -37,6 +38,7 @@ func randHandleToken(prefix string) (string, error) {
 
 // startScreenCastPortal requests a Wayland screen capture stream via the XDG ScreenCast portal.
 func startScreenCastPortal(ctx context.Context) (*portalSession, error) {
+	log.Println("Opening desktop screen share picker...")
 	conn, err := dbus.ConnectSessionBus()
 	if err != nil {
 		return nil, fmt.Errorf("connect session dbus: %w", err)
