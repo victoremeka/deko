@@ -40,8 +40,10 @@ sudo pacman -S gstreamer gst-plugins-good gst-plugins-bad gst-plugins-ugly \
 
 ## Install
 
+Download a prebuilt binary from [Releases](https://github.com/victoremeka/deko/releases), or build from source:
+
 ```bash
-git clone <repo-url> deko
+git clone https://github.com/victoremeka/deko.git
 cd deko
 go build -o ~/.local/bin/deko .
 ```
