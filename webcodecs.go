@@ -94,10 +94,41 @@ func (fb *frameBroadcaster) PushRTPPayload(rtpPayload []byte, marker bool) {
 	}
 
 	isKey := fb.hasIDR
-	payload := fb.buildFramePayloadLocked(isKey)
+	if len(fb.clients) == 0 {
+		fb.auBuf = fb.auBuf[:0]
+		fb.hasIDR = false
+		fb.mu.Unlock()
+		return
+	}
+	payload := fb.buildFramePayloadLocked(fb.auBuf, isKey)
 	fb.auBuf = fb.auBuf[:0]
 	fb.hasIDR = false
 
+	fb.broadcastFrameLocked(payload, isKey)
+}
+
+// PushAnnexB broadcasts a complete Annex-B H.264 access unit directly without RTP depacketization.
+func (fb *frameBroadcaster) PushAnnexB(annexB []byte, isKey bool) {
+	if len(annexB) == 0 {
+		return
+	}
+
+	fb.mu.Lock()
+	fb.inspectNALs(annexB)
+	if fb.hasIDR {
+		isKey = true
+	}
+	fb.hasIDR = false
+	if len(fb.clients) == 0 {
+		fb.mu.Unlock()
+		return
+	}
+	payload := fb.buildFramePayloadLocked(annexB, isKey)
+
+	fb.broadcastFrameLocked(payload, isKey)
+}
+
+func (fb *frameBroadcaster) broadcastFrameLocked(payload []byte, isKey bool) {
 	needRecoveryKF := false
 	for cl := range fb.clients {
 		if cl.needKeyframe {
@@ -141,24 +172,24 @@ func drainByteChannel(ch chan []byte) {
 	}
 }
 
-func (fb *frameBroadcaster) buildFramePayloadLocked(isKey bool) []byte {
+func (fb *frameBroadcaster) buildFramePayloadLocked(au []byte, isKey bool) []byte {
 	var payload []byte
 	flags := byte(0)
 	if isKey {
 		flags = 1
-		payload = make([]byte, wsFrameHeaderBytes, wsFrameHeaderBytes+len(fb.sps)+len(fb.pps)+len(fb.auBuf)+8)
-		if len(fb.sps) > 0 && !containsNALType(fb.auBuf, 7) {
+		payload = make([]byte, wsFrameHeaderBytes, wsFrameHeaderBytes+len(fb.sps)+len(fb.pps)+len(au)+8)
+		if len(fb.sps) > 0 && !containsNALType(au, 7) {
 			payload = append(payload, annexBStart...)
 			payload = append(payload, fb.sps...)
 		}
-		if len(fb.pps) > 0 && !containsNALType(fb.auBuf, 8) {
+		if len(fb.pps) > 0 && !containsNALType(au, 8) {
 			payload = append(payload, annexBStart...)
 			payload = append(payload, fb.pps...)
 		}
-		payload = append(payload, fb.auBuf...)
+		payload = append(payload, au...)
 	} else {
-		payload = make([]byte, wsFrameHeaderBytes+len(fb.auBuf))
-		copy(payload[wsFrameHeaderBytes:], fb.auBuf)
+		payload = make([]byte, wsFrameHeaderBytes+len(au))
+		copy(payload[wsFrameHeaderBytes:], au)
 	}
 	payload[0] = flags
 	binary.BigEndian.PutUint64(payload[1:wsFrameHeaderBytes], uint64(time.Now().UnixMicro()))

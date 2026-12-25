@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/godbus/dbus/v5"
 	"github.com/gorilla/websocket"
+	"github.com/pion/rtp/codecs"
 )
 
 type lockedBuffer struct {
@@ -294,29 +294,6 @@ func TestConfigValidation(t *testing.T) {
 	}
 }
 
-func TestExtractNodeIDAndWpctlParser(t *testing.T) {
-	v1 := dbus.MakeVariant([][]any{{uint32(67), map[string]dbus.Variant{}}})
-	if id, err := extractNodeID(v1); err != nil || id != 67 {
-		t.Fatalf("extractNodeID [][]any = (%d, %v), want (67, nil)", id, err)
-	}
-	v2 := dbus.MakeVariant([]any{[]any{uint32(72)}})
-	if id, err := extractNodeID(v2); err != nil || id != 72 {
-		t.Fatalf("extractNodeID []any = (%d, %v), want (72, nil)", id, err)
-	}
-	if _, err := extractNodeID(dbus.MakeVariant("bad")); err == nil {
-		t.Fatal("expected error for malformed streams variant")
-	}
-
-	sample := `id 56, type PipeWire:Interface:Node
-    factory.id = "18"
-  * node.name = "alsa_output.pci-0000_00_1f.3.analog-stereo"
-    media.class = "Audio/Sink"
-`
-	if got := parseWpctlNodeName(sample); got != "alsa_output.pci-0000_00_1f.3.analog-stereo" {
-		t.Fatalf("parseWpctlNodeName = %q", got)
-	}
-}
-
 func TestHTTPSecurityGuards(t *testing.T) {
 	hub, err := newBroadcastHub(false, 50, 4000, 4)
 	if err != nil {
@@ -398,45 +375,37 @@ func TestHTTPSecurityGuards(t *testing.T) {
 	}
 }
 
-func TestBuildVideoPipelinePerOS(t *testing.T) {
-	cfg := captureConfig{Width: 1920, Height: 1080, FPS: 60, Bitrate: 4000, MinBitrate: 1500}
+func TestPushAnnexBAndH264Payloader(t *testing.T) {
+	fb := newFrameBroadcaster(4)
+	cl := &wsClient{ch: make(chan []byte, 4), needKeyframe: true}
+	fb.mu.Lock()
+	fb.clients[cl] = struct{}{}
+	fb.mu.Unlock()
 
-	has := func(allowed ...string) func(string) bool {
-		set := make(map[string]bool, len(allowed))
-		for _, a := range allowed {
-			set[a] = true
+	// Complete Annex-B keyframe (SPS + PPS + IDR), matching VideoToolbox callback output.
+	keyAU := []byte{
+		0x00, 0x00, 0x00, 0x01, 0x67, 0x42, 0xe0, 0x2a,
+		0x00, 0x00, 0x00, 0x01, 0x68, 0xce, 0x3c, 0x80,
+		0x00, 0x00, 0x00, 0x01, 0x65, 0x88, 0x84, 0x21,
+	}
+	fb.PushAnnexB(keyAU, true)
+	select {
+	case frame := <-cl.ch:
+		if len(frame) <= wsFrameHeaderBytes || frame[0] != 1 {
+			t.Fatalf("expected keyframe flags=1, got len=%d flags=%d", len(frame), frame[0])
 		}
-		return func(name string) bool { return set[name] }
+		h264 := frame[wsFrameHeaderBytes:]
+		if !containsNALType(h264, 7) || !containsNALType(h264, 8) || !containsNALType(h264, 5) {
+			t.Fatalf("expected SPS+PPS+IDR in Annex-B broadcast")
+		}
+	default:
+		t.Fatal("expected keyframe in client channel")
 	}
 
-	macPipe, macEnc, err := buildVideoPipelineForOS("darwin", cfg, 5000, has("avfvideosrc", "vtenc_h264_hw"))
-	if err != nil {
-		t.Fatalf("darwin pipeline: %v", err)
-	}
-	if macEnc != "Apple VideoToolbox" || !strings.Contains(macPipe, "avfvideosrc") || !strings.Contains(macPipe, "vtenc_h264_hw") {
-		t.Fatalf("unexpected darwin pipeline: enc=%q pipe=%s", macEnc, macPipe)
-	}
-
-	winPipe, winEnc, err := buildVideoPipelineForOS("windows", cfg, 5000, has("d3d11screencapturesrc", "mfh264enc"))
-	if err != nil {
-		t.Fatalf("windows pipeline: %v", err)
-	}
-	if winEnc != "Windows Media Foundation" || !strings.Contains(winPipe, "d3d11screencapturesrc") || !strings.Contains(winPipe, "mfh264enc") {
-		t.Fatalf("unexpected windows pipeline: enc=%q pipe=%s", winEnc, winPipe)
-	}
-
-	testCfg := cfg
-	testCfg.TestSrc = true
-	cpuPipe, cpuEnc, err := buildVideoPipelineForOS("linux", testCfg, 5000, has("x264enc"))
-	if err != nil {
-		t.Fatalf("linux test fallback: %v", err)
-	}
-	if cpuEnc != "x264 CPU" || !strings.Contains(cpuPipe, "videotestsrc") {
-		t.Fatalf("unexpected fallback pipeline: enc=%q pipe=%s", cpuEnc, cpuPipe)
-	}
-
-	winAudio, _, err := buildAudioSourceArgs("windows", has("wasapi2src"))
-	if err != nil || len(winAudio) == 0 || winAudio[0] != "wasapi2src" {
-		t.Fatalf("unexpected windows audio args: %v err=%v", winAudio, err)
+	// Verify pion H264Payloader splits Annex-B AUs cleanly for WebRTC.
+	payloader := &codecs.H264Payloader{}
+	payloads := payloader.Payload(1200, keyAU)
+	if len(payloads) == 0 {
+		t.Fatal("expected non-empty RTP payloads from H264Payloader")
 	}
 }

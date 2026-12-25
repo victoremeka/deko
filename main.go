@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"runtime"
 	"strings"
 	"sync"
 	"syscall"
@@ -127,7 +128,8 @@ func run(args []string) error {
 		}
 	}
 
-	hub, err := newBroadcastHub(cfg.Audio && !cfg.TestSrc, cfg.MaxDelayMs, cfg.Bitrate, cfg.MaxViewers)
+	wantAudio := cfg.Audio && !cfg.TestSrc && runtime.GOOS != "darwin"
+	hub, err := newBroadcastHub(wantAudio, cfg.MaxDelayMs, cfg.Bitrate, cfg.MaxViewers)
 	if err != nil {
 		return fmt.Errorf("WebRTC hub init failed: %w", err)
 	}
@@ -151,7 +153,7 @@ func run(args []string) error {
 	hub.SetEncoderController(encCtrl)
 	frames.SetEncoderController(encCtrl)
 
-	if cfg.Audio && !cfg.TestSrc && hub.audioTrack != nil {
+	if wantAudio && hub.audioTrack != nil {
 		if err := startAudioCapture(ctx, &wg, hub.audioTrack); err != nil {
 			log.Printf("[audio] disabled: %v", err)
 		}

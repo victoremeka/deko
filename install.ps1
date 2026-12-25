@@ -1,6 +1,8 @@
-# deko installer for Windows
+﻿# deko installer for Windows
 # Usage: irm https://raw.githubusercontent.com/victoremeka/deko/main/install.ps1 | iex
 $ErrorActionPreference = "Stop"
+$ProgressPreference = "SilentlyContinue"
+[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
 $Repo = "victoremeka/deko"
 $InstallDir = if ($env:DEKO_INSTALL_DIR) { $env:DEKO_INSTALL_DIR } else { Join-Path $env:LOCALAPPDATA "deko\bin" }
@@ -20,15 +22,14 @@ Write-Host ""
 Write-Host "  deko" -ForegroundColor Cyan -NoNewline
 Write-Host "  stream your screen to any browser" -ForegroundColor DarkGray
 
-# 1. Detect architecture
 Write-Step "1/4" "Detecting system"
-$Arch = switch ([System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture) {
-    "Arm64" { "arm64" }
+$rawArch = if ($env:PROCESSOR_ARCHITEW6432) { $env:PROCESSOR_ARCHITEW6432 } else { $env:PROCESSOR_ARCHITECTURE }
+$Arch = switch ($rawArch.ToUpperInvariant()) {
+    "ARM64" { "arm64" }
     default { "amd64" }
 }
 Write-Ok "Detected windows/$Arch"
 
-# 2. Check runtime dependencies
 Write-Step "2/4" "Checking runtime dependencies"
 if (-not $SkipDeps) {
     $hasGst = $null -ne (Get-Command gst-inspect-1.0 -ErrorAction SilentlyContinue)
@@ -39,27 +40,27 @@ if (-not $SkipDeps) {
         if (-not $hasGst) {
             if (Get-Command winget -ErrorAction SilentlyContinue) {
                 Write-Info "Installing GStreamer via winget..."
-                winget install --id GStreamer.GStreamer.Complete --silent --accept-package-agreements --accept-source-agreements | Out-Null
+                winget install -e --id gstreamerproject.gstreamer --silent --accept-package-agreements --accept-source-agreements | Out-Null
+                if ($LASTEXITCODE -ne 0) {
+                    Write-Warn "winget GStreamer install failed — install manually from https://gstreamer.freedesktop.org/download/"
+                }
             } else {
                 Write-Warn "Install GStreamer MSVC runtime (Complete): https://gstreamer.freedesktop.org/download/"
             }
         }
         if (-not $hasPy) {
-            if (Get-Command winget -ErrorAction SilentlyContinue) {
-                Write-Info "Installing Python 3 via winget..."
-                winget install --id Python.Python.3.12 --silent --accept-package-agreements --accept-source-agreements | Out-Null
-            } else {
-                Write-Warn "Install Python 3 with PyGObject: https://www.python.org/downloads/"
-            }
+            Write-Warn "Install Python 3 with PyGObject (gi): https://pygobject.gnome.org/getting_started.html"
         }
     }
 }
 
-# 3. Download & verify release
 Write-Step "3/4" "Downloading deko"
 if (-not $Version) {
-    $release = Invoke-RestMethod -Uri "https://api.github.com/repos/$Repo/releases/latest"
+    $release = Invoke-RestMethod -Uri "https://api.github.com/repos/$Repo/releases/latest" -UseBasicParsing
     $Version = $release.tag_name
+}
+if ($Version -notmatch '^v?[0-9A-Za-z._-]+$' -or $Version.Contains("..")) {
+    throw "Invalid release version: $Version"
 }
 
 $Archive = "deko_${Version}_windows_${Arch}.zip"
@@ -72,13 +73,15 @@ try {
     $ChecksumsPath = Join-Path $TmpDir "checksums.txt"
 
     Write-Info "Downloading $Archive..."
-    Invoke-WebRequest -Uri "$BaseUrl/$Archive" -OutFile $ArchivePath
-    Invoke-WebRequest -Uri "$BaseUrl/checksums.txt" -OutFile $ChecksumsPath
+    Invoke-WebRequest -Uri "$BaseUrl/$Archive" -OutFile $ArchivePath -UseBasicParsing
+    Invoke-WebRequest -Uri "$BaseUrl/checksums.txt" -OutFile $ChecksumsPath -UseBasicParsing
 
-    $Expected = (Get-Content $ChecksumsPath | Where-Object { $_ -match "\s+\*?$([regex]::Escape($Archive))$" } | Select-Object -First 1) -replace "\s+.*$", ""
-    if (-not $Expected) { throw "Checksum entry not found for $Archive" }
+    $Pattern = "^([0-9a-fA-F]{64})\s+\*?$([regex]::Escape($Archive))$"
+    $MatchLine = Get-Content $ChecksumsPath | Where-Object { $_ -match $Pattern } | Select-Object -First 1
+    if (-not $MatchLine) { throw "Valid SHA-256 checksum entry not found for $Archive" }
+    $Expected = ($MatchLine -split '\s+')[0].ToLowerInvariant()
     $Actual = (Get-FileHash -Path $ArchivePath -Algorithm SHA256).Hash.ToLowerInvariant()
-    if ($Actual -ne $Expected.ToLowerInvariant()) {
+    if ($Actual -ne $Expected) {
         throw "Checksum mismatch for $Archive (expected $Expected, got $Actual)"
     }
     Write-Ok "Checksum verified ($Version)"
@@ -91,7 +94,6 @@ try {
     Remove-Item -Recurse -Force -Path $TmpDir -ErrorAction SilentlyContinue
 }
 
-# 4. Add to user PATH & verify
 Write-Step "4/4" "Finishing up"
 $UserPath = [Environment]::GetEnvironmentVariable("Path", "User")
 if (-not ($UserPath -split ";" | Where-Object { $_ -eq $InstallDir })) {

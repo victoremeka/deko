@@ -11,7 +11,7 @@ Stream your screen to any browser on your local network — phone, tablet, lapto
 
 ## Install
 
-The installer downloads `deko`, verifies its checksum, sets up GStreamer & Python dependencies, and clears macOS Gatekeeper quarantine automatically.
+The installer downloads `deko`, verifies its checksum, installs runtime dependencies where needed, and clears macOS Gatekeeper quarantine automatically. **macOS requires zero external dependencies** (no Homebrew, Python, or GStreamer).
 
 **macOS & Linux:**
 ```bash
@@ -35,10 +35,10 @@ go build -o ~/.local/bin/deko .
 ```
 
 **Runtime dependencies:**
+- **macOS:** None — uses Apple AVFoundation and VideoToolbox directly (Intel & Apple Silicon)
 - **Ubuntu / Debian:** `sudo apt install gstreamer1.0-tools gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-plugins-ugly gstreamer1.0-pipewire python3-gi gir1.2-gstreamer-1.0 intel-media-va-driver-non-free`
 - **Fedora:** `sudo dnf install gstreamer1 gstreamer1-plugins-good gstreamer1-plugins-bad-free gstreamer1-plugins-ugly-free gstreamer1-plugin-pipewire python3-gobject intel-media-driver`
 - **Arch:** `sudo pacman -S gstreamer gst-plugins-good gst-plugins-bad gst-plugins-ugly gst-plugin-pipewire python-gobject intel-media-driver`
-- **macOS:** `brew install gstreamer pygobject3`
 - **Windows:** [GStreamer MSVC runtime](https://gstreamer.freedesktop.org/download/) (Complete) + Python 3 with `PyGObject`
 
 </details>
