@@ -9,48 +9,39 @@ Stream your screen to any browser on your local network — phone, tablet, lapto
 
 ---
 
-## Requirements
-
-`deko` uses GStreamer and Python's GObject bindings at runtime.
-
-**Ubuntu / Debian (Linux Wayland):**
-```bash
-sudo apt install gstreamer1.0-tools gstreamer1.0-plugins-good gstreamer1.0-plugins-bad \
-  gstreamer1.0-plugins-ugly gstreamer1.0-pipewire python3-gi gir1.2-gstreamer-1.0 \
-  intel-media-va-driver-non-free
-```
-
-**Fedora (Linux Wayland):**
-```bash
-sudo dnf install gstreamer1 gstreamer1-plugins-good gstreamer1-plugins-bad-free \
-  gstreamer1-plugins-ugly-free gstreamer1-plugin-pipewire python3-gobject intel-media-driver
-```
-
-**Arch Linux (Wayland):**
-```bash
-sudo pacman -S gstreamer gst-plugins-good gst-plugins-bad gst-plugins-ugly \
-  gst-plugin-pipewire python-gobject intel-media-driver
-```
-
-**macOS (Homebrew):**
-```bash
-brew install gstreamer pygobject3
-```
-
-**Windows:**
-Install the [GStreamer MSVC runtime](https://gstreamer.freedesktop.org/download/) (Complete) and Python 3 with `PyGObject`, ensuring GStreamer's `bin` folder is on `PATH`.
-
----
-
 ## Install
 
-Download a prebuilt binary for Linux, macOS, or Windows from [Releases](https://github.com/victoremeka/deko/releases), or build from source (Go 1.24+):
+The installer downloads `deko`, verifies its checksum, sets up GStreamer & Python dependencies, and clears macOS Gatekeeper quarantine automatically.
+
+**macOS & Linux:**
+```bash
+curl -fsSL https://raw.githubusercontent.com/victoremeka/deko/main/install.sh | sh
+```
+
+**Windows (PowerShell):**
+```powershell
+irm https://raw.githubusercontent.com/victoremeka/deko/main/install.ps1 | iex
+```
+
+<details>
+<summary>Manual install or build from source</summary>
+
+Download a prebuilt archive from [Releases](https://github.com/victoremeka/deko/releases), or build with Go 1.24+:
 
 ```bash
 git clone https://github.com/victoremeka/deko.git
 cd deko
 go build -o ~/.local/bin/deko .
 ```
+
+**Runtime dependencies:**
+- **Ubuntu / Debian:** `sudo apt install gstreamer1.0-tools gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-plugins-ugly gstreamer1.0-pipewire python3-gi gir1.2-gstreamer-1.0 intel-media-va-driver-non-free`
+- **Fedora:** `sudo dnf install gstreamer1 gstreamer1-plugins-good gstreamer1-plugins-bad-free gstreamer1-plugins-ugly-free gstreamer1-plugin-pipewire python3-gobject intel-media-driver`
+- **Arch:** `sudo pacman -S gstreamer gst-plugins-good gst-plugins-bad gst-plugins-ugly gst-plugin-pipewire python-gobject intel-media-driver`
+- **macOS:** `brew install gstreamer pygobject3`
+- **Windows:** [GStreamer MSVC runtime](https://gstreamer.freedesktop.org/download/) (Complete) + Python 3 with `PyGObject`
+
+</details>
 
 ---
 

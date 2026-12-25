@@ -127,10 +127,28 @@ func (e *encoderController) Close() {
 }
 
 func findPython() (string, error) {
-	for _, bin := range []string{"python3", "python"} {
-		if path, err := exec.LookPath(bin); err == nil {
+	candidates := []string{"python3", "python"}
+	if runtime.GOOS == "darwin" {
+		candidates = append(candidates, "/opt/homebrew/bin/python3", "/usr/local/bin/python3")
+	}
+	var firstFound string
+	seen := map[string]bool{}
+	for _, bin := range candidates {
+		path, err := exec.LookPath(bin)
+		if err != nil || seen[path] {
+			continue
+		}
+		seen[path] = true
+		if firstFound == "" {
+			firstFound = path
+		}
+		check := exec.Command(path, "-c", `import gi; gi.require_version("Gst", "1.0"); from gi.repository import GLib, Gst`)
+		if check.Run() == nil {
 			return path, nil
 		}
+	}
+	if firstFound != "" {
+		return firstFound, nil
 	}
 	return "", errors.New("missing python3 (required for GStreamer pipeline control)")
 }
