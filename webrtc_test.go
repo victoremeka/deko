@@ -10,7 +10,7 @@ import (
 )
 
 func TestWebRTCTWCCAndPlayoutDelay(t *testing.T) {
-	hub, err := newBroadcastHub(false, 50, 4000, 4)
+	hub, err := newBroadcastHub(false, 50, 1500, 4000, 4)
 	if err != nil {
 		t.Fatalf("newBroadcastHub: %v", err)
 	}

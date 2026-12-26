@@ -98,7 +98,7 @@ func startAudioCapture(ctx context.Context, wg *sync.WaitGroup, track *webrtc.Tr
 		"!", "audioconvert",
 		"!", "audioresample",
 		"!", "audio/x-raw,channels=2,rate=48000",
-		"!", "opusenc", "bitrate=128000", "frame-size=10", "audio-type=restricted-lowdelay",
+		"!", "opusenc", "bitrate=128000", "frame-size=20", "audio-type=restricted-lowdelay",
 		"!", "rtpopuspay", "pt=111",
 		"!", "udpsink", "host=127.0.0.1", fmt.Sprintf("port=%d", port), "sync=false", "async=false",
 	)

@@ -129,7 +129,7 @@ func run(args []string) error {
 	}
 
 	wantAudio := cfg.Audio && !cfg.TestSrc && runtime.GOOS != "darwin"
-	hub, err := newBroadcastHub(wantAudio, cfg.MaxDelayMs, cfg.Bitrate, cfg.MaxViewers)
+	hub, err := newBroadcastHub(wantAudio, cfg.MaxDelayMs, cfg.MinBitrate, cfg.Bitrate, cfg.MaxViewers)
 	if err != nil {
 		return fmt.Errorf("WebRTC hub init failed: %w", err)
 	}

@@ -289,7 +289,7 @@ func startVideoCapture(
 				continue
 			}
 
-			if frames != nil && len(pkt.Payload) > 0 {
+			if frames.HasClients() && len(pkt.Payload) > 0 {
 				wcPayload := make([]byte, len(pkt.Payload))
 				copy(wcPayload, pkt.Payload)
 				select {

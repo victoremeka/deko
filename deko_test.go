@@ -213,7 +213,7 @@ func TestEncoderControllerRateLimitAndClamp(t *testing.T) {
 }
 
 func TestMultiViewerGCCMinBitrate(t *testing.T) {
-	hub, err := newBroadcastHub(false, 50, 4000, 4)
+	hub, err := newBroadcastHub(false, 50, 1500, 4000, 4)
 	if err != nil {
 		t.Fatalf("newBroadcastHub: %v", err)
 	}
@@ -295,7 +295,7 @@ func TestConfigValidation(t *testing.T) {
 }
 
 func TestHTTPSecurityGuards(t *testing.T) {
-	hub, err := newBroadcastHub(false, 50, 4000, 4)
+	hub, err := newBroadcastHub(false, 50, 1500, 4000, 4)
 	if err != nil {
 		t.Fatal(err)
 	}

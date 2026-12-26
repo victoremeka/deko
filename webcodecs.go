@@ -5,6 +5,7 @@ import (
 	"log"
 	"net/http"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/gorilla/websocket"
@@ -34,15 +35,20 @@ type wsClient struct {
 
 // frameBroadcaster depacketizes H.264 RTP packets into Annex-B frames for WebSocket viewers.
 type frameBroadcaster struct {
-	mu         sync.Mutex
-	maxViewers int
-	depack     codecs.H264Packet
-	auBuf      []byte
-	hasIDR     bool
-	sps        []byte
-	pps        []byte
-	clients    map[*wsClient]struct{}
-	encCtrl    *encoderController
+	mu          sync.Mutex
+	maxViewers  int
+	depack      codecs.H264Packet
+	auBuf       []byte
+	hasIDR      bool
+	sps         []byte
+	pps         []byte
+	clients     map[*wsClient]struct{}
+	clientCount atomic.Int32
+	encCtrl     *encoderController
+}
+
+func (fb *frameBroadcaster) HasClients() bool {
+	return fb != nil && fb.clientCount.Load() > 0
 }
 
 func newFrameBroadcaster(maxViewers int) *frameBroadcaster {
@@ -292,14 +298,16 @@ func (fb *frameBroadcaster) handleWS(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	fb.clients[cl] = struct{}{}
-	ctrl := fb.encCtrl
 	count := len(fb.clients)
+	fb.clientCount.Store(int32(count))
+	ctrl := fb.encCtrl
 	fb.mu.Unlock()
 
 	log.Printf("[ws] viewer connected (%s, active=%d)", r.RemoteAddr, count)
 	defer func() {
 		fb.mu.Lock()
 		delete(fb.clients, cl)
+		fb.clientCount.Store(int32(len(fb.clients)))
 		fb.mu.Unlock()
 		log.Printf("[ws] viewer disconnected (%s)", r.RemoteAddr)
 	}()

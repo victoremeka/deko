@@ -48,9 +48,15 @@ type broadcastHub struct {
 	nextID   atomic.Uint64
 }
 
-func newBroadcastHub(enableAudio bool, maxDelayMs, initialBitrateKbps, maxViewers int) (*broadcastHub, error) {
+func newBroadcastHub(enableAudio bool, maxDelayMs, minBitrateKbps, initialBitrateKbps, maxViewers int) (*broadcastHub, error) {
 	if maxViewers < 1 {
 		maxViewers = defaultMaxViewers
+	}
+	if minBitrateKbps < minBitrateFloorKbps {
+		minBitrateKbps = minBitrateFloorKbps
+	}
+	if initialBitrateKbps < minBitrateKbps {
+		initialBitrateKbps = minBitrateKbps
 	}
 	m := &webrtc.MediaEngine{}
 	if err := m.RegisterDefaultCodecs(); err != nil {
@@ -93,9 +99,15 @@ func newBroadcastHub(enableAudio bool, maxDelayMs, initialBitrateKbps, maxViewer
 	i := &interceptor.Registry{}
 	i.Add(&playoutDelayFactory{maxDelayMs: maxDelayMs})
 
-	// GCC must be added before TWCC so sequence numbers are stamped before pacing.
+	// GCC must be added before TWCC so sequence numbers are stamped before feedback tracking.
+	// Use NoOpPacer: Pion's default LeakyBucketPacer uses an unbounded queue that builds multi-second lag.
 	ccFactory, err := cc.NewInterceptor(func() (cc.BandwidthEstimator, error) {
-		return gcc.NewSendSideBWE(gcc.SendSideBWEInitialBitrate(initialBitrateKbps * 1000))
+		return gcc.NewSendSideBWE(
+			gcc.SendSideBWEInitialBitrate(initialBitrateKbps*1000),
+			gcc.SendSideBWEMinBitrate(minBitrateKbps*1000),
+			gcc.SendSideBWEMaxBitrate(initialBitrateKbps*1000),
+			gcc.SendSideBWEPacer(gcc.NewNoOpPacer()),
+		)
 	})
 	if err != nil {
 		return nil, fmt.Errorf("init GCC interceptor: %w", err)
