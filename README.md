@@ -11,8 +11,6 @@ Stream your screen to any browser on your local network — phone, tablet, lapto
 
 ## Install
 
-The installer downloads `deko`, verifies its checksum, installs runtime dependencies where needed, and clears macOS Gatekeeper quarantine automatically. **macOS requires zero external dependencies** (no Homebrew, Python, or GStreamer).
-
 **macOS & Linux:**
 ```bash
 curl -fsSL https://raw.githubusercontent.com/victoremeka/deko/main/install.sh | sh
